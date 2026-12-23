@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>School Academic Report Portal</title>
-  <script src="https://tailwindcss.com"></script>
-  <script src="https://jsdelivr.net"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 </head>
 <body class="bg-slate-100 min-h-screen text-slate-800 font-sans">
 
@@ -224,3 +225,85 @@
             ${r.teacher_comment ? `<div class="bg-slate-50 p-3 rounded-lg text-xs text-slate-700"><strong>Teacher Note:</strong> ${r.teacher_comment}</div>` : ""}
             ${pdfBtn}
           </div>
+        `;
+      }).join("");
+    }
+
+    async function downloadPdf(path) {
+      const { data, error } = await db.storage.from("transcripts").createSignedUrl(path, 60);
+      if (error) {
+        alert("Could not generate download link: " + error.message);
+        return;
+      }
+      window.open(data.signedUrl, "_blank");
+    }
+
+    async function loadTeacherStudents() {
+      const select = document.getElementById("studentSelect");
+      const { data: students } = await db.from("students").select("id, full_name, grade_level");
+      select.innerHTML = (students || []).map(s =>
+        `<option value="${s.id}">${s.full_name} (${s.grade_level})</option>`
+      ).join("");
+    }
+
+    function addSubjectRow(subj = "", score = "", grade = "") {
+      const div = document.createElement("div");
+      div.className = "grid grid-cols-12 gap-2 subject-row";
+      div.innerHTML = `<input type="text" placeholder="Subject" value="${subj}" class="col-span-6 px-2.5 py-1.5 border border-slate-300 rounded text-sm subj-name" required /> <input type="text" placeholder="Score" value="${score}" class="col-span-3 px-2.5 py-1.5 border border-slate-300 rounded text-sm text-center subj-score" required /> <input type="text" placeholder="Grade" value="${grade}" class="col-span-3 px-2.5 py-1.5 border border-slate-300 rounded text-sm text-center subj-grade" required />`;
+      document.getElementById("subjectsContainer").appendChild(div);
+    }
+
+    async function publishReport(e) {
+      e.preventDefault();
+      const btn = document.getElementById("publishBtn");
+      const status = document.getElementById("publishStatus");
+      btn.disabled = true;
+      btn.textContent = "Publishing...";
+      status.classList.add("hidden");
+
+      try {
+        const studentId = document.getElementById("studentSelect").value;
+        const term = document.getElementById("termInput").value.trim();
+        const comment = document.getElementById("commentInput").value.trim();
+        const fileInput = document.getElementById("pdfFile");
+
+        const grades = Array.from(document.querySelectorAll(".subject-row")).map(row => ({
+          subject: row.querySelector(".subj-name").value.trim(),
+          score: row.querySelector(".subj-score").value.trim(),
+          grade: row.querySelector(".subj-grade").value.trim()
+        }));
+
+        let pdfPath = null;
+        if (fileInput.files.length > 0) {
+          const file = fileInput.files[0];
+          const cleanName = `${currentProfile.school_id}/${studentId}_${Date.now()}.pdf`;
+          const { error: uploadErr } = await db.storage.from("transcripts").upload(cleanName, file);
+          if (uploadErr) throw uploadErr;
+          pdfPath = cleanName;
+        }
+
+        const { error: insertErr } = await db.from("reports").insert({
+          school_id: currentProfile.school_id,
+          student_id: studentId,
+          term,
+          grades_json: grades,
+          teacher_comment: comment,
+          pdf_path: pdfPath
+        });
+
+        if (insertErr) throw insertErr;
+
+        status.textContent = "Report published successfully!";
+        status.className = "text-sm font-medium text-green-700 block";
+        e.target.reset();
+      } catch (err) {
+        status.textContent = "Error: " + err.message;
+        status.className = "text-sm font-medium text-red-600 block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Publish Report to Parent Portal";
+      }
+    }
+  </script>
+</body>
+</html>
